@@ -1,4 +1,4 @@
-package io.github.oceanio.enchanttuner.feature.tuning.customEnchant;
+package io.github.oceanio.enchanttuner.feature.tuning.Enchant.customEnchant;
 
 
 import io.github.oceanio.enchanttuner.feature.tuning.EnchantDefinition;

@@ -1,4 +1,4 @@
-package io.github.oceanio.enchanttuner.feature.tuning.customEnchant.delicate;
+package io.github.oceanio.enchanttuner.feature.tuning.Enchant.customEnchant.delicate;
 
 import io.github.oceanio.enchanttuner.feature.tuning.TuningKeys;
 import io.github.oceanio.enchanttuner.feature.tuning.customEnchant.CustomEnchant; // <== リポジトリ修復(dea9f48): 削除された import を復元

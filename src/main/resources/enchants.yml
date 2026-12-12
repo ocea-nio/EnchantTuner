@@ -466,7 +466,7 @@ enchants:
   durability:
     type: custom
     key: enchanttuner:durability
-    enable: true
+    enable: false
     max-level: 4
     display-name: 最大耐久値増加
     target:
@@ -488,6 +488,12 @@ enchants:
     enable: true
     display-name: 衝撃
     max-level: 2
+    conflicts:
+      - enchanttuner:amplify_blade
+      - enchanttuner:penetration
+      - enchanttuner:ride_along
+      - enchanttuner:resonance_strike
+      - enchanttuner:tailwind
     target:
       - sword
     tags:
@@ -505,6 +511,12 @@ enchants:
     enable: true
     display-name: 増幅刃
     max-level: 2
+    conflicts:
+      - enchanttuner:impact
+      - enchanttuner:penetration
+      - enchanttuner:ride_along
+      - enchanttuner:resonance_strike
+      - enchanttuner:tailwind
     target:
       - sword
     tags:
@@ -521,6 +533,12 @@ enchants:
     enable: true
     display-name: 浸透
     max-level: 1
+    conflicts:
+      - enchanttuner:impact
+      - enchanttuner:amplify_blade
+      - enchanttuner:ride_along
+      - enchanttuner:resonance_strike
+      - enchanttuner:tailwind
     target:
       - sword
     tags:
@@ -534,6 +552,12 @@ enchants:
     enable: true
     display-name: 相乗り
     max-level: 2
+    conflicts:
+      - enchanttuner:impact
+      - enchanttuner:amplify_blade
+      - enchanttuner:penetration
+      - enchanttuner:resonance_strike
+      - enchanttuner:tailwind
     target:
       - sword
     tags:
@@ -551,6 +575,12 @@ enchants:
     enable: true
     display-name: 共鳴打
     max-level: 1
+    conflicts:
+      - enchanttuner:impact
+      - enchanttuner:amplify_blade
+      - enchanttuner:penetration
+      - enchanttuner:ride_along
+      - enchanttuner:tailwind
     target:
       - sword
     tags:
@@ -569,6 +599,12 @@ enchants:
     enable: true
     display-name: 追い風
     max-level: 1
+    conflicts:
+      - enchanttuner:impact
+      - enchanttuner:amplify_blade
+      - enchanttuner:penetration
+      - enchanttuner:ride_along
+      - enchanttuner:resonance_strike
     target:
       - sword
     tags:
