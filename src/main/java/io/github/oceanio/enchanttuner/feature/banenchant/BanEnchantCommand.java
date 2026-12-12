@@ -13,7 +13,7 @@ public class BanEnchantCommand implements  CommandExecutor {
 
     @Override
     public  boolean onCommand(CommandSender sender, Command command, String label, String[] args){
-        if (!sender.hasPermission("banenchant_use")) {
+        if (!sender.hasPermission("banenchant.use")) {
             sender.sendMessage("権限がありません");
             return true;
         }

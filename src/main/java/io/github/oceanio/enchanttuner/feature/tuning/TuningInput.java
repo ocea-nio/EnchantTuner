@@ -47,6 +47,8 @@ public record TuningInput(ItemStack targetItem, int rottenFleshCount) {
 
 
     private static boolean isEquipment(ItemStack item) {
+        // 特殊武器はベース素材の表記ゆれ／targets.yml の古さによらず対象にする。
+        if (TargetMatcher.isSpecialWeapon(item)) return true;
         String name = item.getType().name();
         return name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE") ||
                 name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS") ||
@@ -56,6 +58,8 @@ public record TuningInput(ItemStack targetItem, int rottenFleshCount) {
                 item.getType() == Material.TRIDENT ||
                 item.getType() == Material.BOW || item.getType() == Material.CROSSBOW ||
                 item.getType() == Material.MACE || item.getType() == Material.SHEARS ||
-                item.getType() == Material.FISHING_ROD;
+                item.getType() == Material.FISHING_ROD ||
+                // 杖カテゴリ（2026-12-10修正）: 対象素材は TargetMatcher 側の定義に委譲
+                TargetMatcher.isStaffMaterial(item.getType());
     }
 }

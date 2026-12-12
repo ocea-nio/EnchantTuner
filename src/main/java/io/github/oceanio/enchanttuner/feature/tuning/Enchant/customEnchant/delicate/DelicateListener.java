@@ -1,6 +1,7 @@
 package io.github.oceanio.enchanttuner.feature.tuning.customEnchant.delicate;
 
 import io.github.oceanio.enchanttuner.feature.tuning.TuningKeys;
+import io.github.oceanio.enchanttuner.feature.tuning.customEnchant.CustomEnchant; // <== リポジトリ修復(dea9f48): 削除された import を復元
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.block.data.BlockData;

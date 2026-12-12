@@ -1,10 +1,11 @@
 package io.github.oceanio.enchanttuner.feature.tuning;
 
-import io.github.oceanio.enchanttuner.feature.tuning.customenchant.CustomEnchant;
+import io.github.oceanio.enchanttuner.feature.tuning.customEnchant.CustomEnchant;
 import org.bukkit.event.Event;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -16,7 +17,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-import static io.github.oceanio.enchanttuner.feature.tuning.customenchant.EnchantUtils.updateLore;
+import io.github.oceanio.enchanttuner.feature.tuning.customEnchant.EnchantUtils;
 
 /**
  * 厳選システムのビジネスロジックを担当するクラス。
@@ -29,6 +30,11 @@ public class TuningService {
     private final Map<String, CustomEnchant> effectHandlers;
 
     private final NamespacedKey appliedEnchantsKey;
+
+    // SpecialWeapon プラグインが特殊武器アイテムへ刻む武器ID。
+    // このPDCを持つアイテムには、バニラ系エンチャントを候補に出さない。
+    private static final NamespacedKey SPECIAL_WEAPON_ID_KEY =
+            NamespacedKey.fromString("specialweapon:weapon_id");
 
     public static final int MAX_ENCHANTS = 5;
 
@@ -53,7 +59,7 @@ public class TuningService {
         this.appliedEnchantsKey = new NamespacedKey(plugin, "applied_enchants");
     }
 
-    /** Execute all configured effects for the supplied trigger and item. */
+    /** 指定されたトリガーおよびアイテムに対して、設定済みのすべてのエフェクトを実行する。 */
     public void dispatchEffects(ItemStack item, EffectTrigger trigger, Event event) {
         if (item == null || item.getType().isAir()) return;
         for (EnchantDefinition definition : pool.getDefinitions()) {
@@ -73,11 +79,44 @@ public class TuningService {
         }
     }
 
+    // ===== 特殊武器エンチャント（2026-12-10追加） =====
+    /** 指定IDのエンチャントがアイテムに付与されているレベルを返す（未付与・未定義なら0）。 */
+    public int getEnchantLevel(ItemStack item, String enchantId) {
+        EnchantDefinition definition = pool.getDefinition(enchantId);
+        if (definition == null || item == null || item.getType().isAir()) return 0;
+        return getAppliedLevel(item, definition);
+    }
+
+    /** 指定IDのエンチャント定義を返す（無ければ null）。 */
+    public EnchantDefinition getDefinition(String enchantId) {
+        return pool.getDefinition(enchantId);
+    }
+    // ===== 特殊武器エンチャント対応ここまで =====
+
     private int getAppliedLevel(ItemStack item, EnchantDefinition definition) {
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return 0;
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         int level = pdc.getOrDefault(definition.getKey(), PersistentDataType.INTEGER, 0);
+        if (level < 1) {
+            // YAML 差し替え等で定義キー（名前空間）が変わった既存アイテムの復旧。
+            // キーの末尾（定義ID）が一致する INTEGER 記録があればそれを使う。
+            // これが無いと refreshEnchantLore が「未付与」と誤判定し、
+            // 既存の特殊エンチャント行だけ消して再表示しない。
+            for (NamespacedKey key : pdc.getKeys()) {
+                if (key.getKey().equals(definition.getId())) {
+                    Integer stored = pdc.get(key, PersistentDataType.INTEGER);
+                    if (stored != null && stored >= 1) {
+                        level = stored;
+                        break;
+                    }
+                }
+            }
+        }
+        if (level < 1 && hasBeenAppliedId(pdc, definition.getId())) {
+            // レベル記録が見つからなくても付与記録があれば最低レベル1として表示・効果を復旧する
+            level = 1;
+        }
         // Old items store custom effect levels under their built-in effect key.
         if (level < 1 && hasBeenApplied(pdc, definition.getKey())) {
             CustomEnchant legacy = customEnchants.get(definition.getKey());
@@ -90,6 +129,219 @@ public class TuningService {
         return level;
     }
 
+    /** SpecialWeapon の特殊武器かどうかを、アイテムPDCの武器IDで判定する。 */
+    private boolean isSpecialWeapon(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) {
+            return false;
+        }
+        return isSpecialWeapon(item.getItemMeta().getPersistentDataContainer());
+    }
+
+    private boolean isSpecialWeapon(PersistentDataContainer pdc) {
+        return SPECIAL_WEAPON_ID_KEY != null
+                && pdc.has(SPECIAL_WEAPON_ID_KEY, PersistentDataType.STRING);
+    }
+
+    /** バニラ系ではなく、カスタム定義として扱えるかどうか。 */
+    private boolean isCustomDefinition(EnchantDefinition definition) {
+        return definition.getType() == EnchantDefinition.EnchantType.CUSTOM
+                && !"minecraft".equals(definition.getKey().getNamespace());
+    }
+
+    /**
+     * 上限・コスト判定に数える付与済み件数。
+     * 特殊武器では、過去に付いたバニラ系（表示は非表示）を数えず、
+     * カスタム系（定義不明分を含む）だけを数える。
+     */
+    private int countRelevantAppliedEnchants(ItemStack item, PersistentDataContainer pdc) {
+        if (isSpecialWeapon(pdc)) {
+            return countRecordedCustomEnchants(pdc);
+        }
+        return countAppliedEnchants(pdc);
+    }
+
+    /** 特殊武器では、既存バニラ系との競合でカスタム候補を弾かない。 */
+    private List<NamespacedKey> relevantConflicts(EnchantDefinition definition,
+                                                  boolean specialWeapon) {
+        if (!specialWeapon) {
+            return definition.getConflicts();
+        }
+        return definition.getConflicts().stream()
+                .filter(key -> !"minecraft".equals(key.getNamespace()))
+                .toList();
+    }
+
+    // ===== 確定のエンチャントストーン対応（2026-12-10追加） =====
+    /**
+     * 対象アイテムに今すぐ付与できる候補（プールエントリ）を返す。
+     * 条件は rollEnchantment の抽選候補と完全に同一
+     * （weight &gt; 0／定義が有効／対象一致／競合なし／付与済みでない／5個未満）。
+     * 特殊武器（specialweapon:weapon_id を持つアイテム）では、
+     * バニラ系定義を除外してカスタム定義だけを候補にする。
+     * 候補が無い場合（上限到達・メタ無しを含む）は空のListを返す。
+     */
+    public List<EnchantPoolEntry> getCandidateEntries(ItemStack item) {
+
+        ItemMeta meta = item.getItemMeta();
+
+        if (meta == null) {
+            return List.of();
+        }
+
+        PersistentDataContainer pdc =
+                meta.getPersistentDataContainer();
+        boolean specialWeapon = isSpecialWeapon(pdc);
+
+        // 5個上限チェック。特殊武器では既存のバニラ系記録を数えず、
+        // カスタム系だけを上限判定に使う（非表示のバニラ系で候補が全滅しないため）。
+        int appliedCount = countRelevantAppliedEnchants(item, pdc);
+        if (appliedCount >= MAX_ENCHANTS) {
+            Bukkit.getLogger().info("[EnchantTuner] 候補なし: 上限到達（付与済み "
+                    + appliedCount + "/" + MAX_ENCHANTS + "、対象=" + item.getType() + "）");
+            return List.of();
+        }
+        List<EnchantPoolEntry> candidates = pool.getEntries().stream()
+                .filter(entry -> entry.getWeight() > 0)
+                .filter(entry -> {
+                    EnchantDefinition def = pool.getDefinition(entry.getEnchantId());
+                    return def != null && def.isEnabled()
+                            && (!specialWeapon || isCustomDefinition(def))
+                            && (def.getType() != EnchantDefinition.EnchantType.CUSTOM
+                            || !def.getEffects().isEmpty() && def.getEffects().stream().allMatch(effect -> effectHandlers.containsKey(effect.id()))
+                            || customEnchants.containsKey(def.getKey()))
+                            && def.getTargets().stream().anyMatch(target -> TargetMatcher.canEnchant(target, item))
+                            && ConflictChecker.canEnchant(relevantConflicts(def, specialWeapon), pdc, appliedEnchantsKey)
+                            && !hasBeenApplied(pdc, def.getKey());
+                })
+                .toList();
+        if (candidates.isEmpty()) {
+            logCandidateExclusionReasons(item, pdc, specialWeapon, appliedCount);
+        }
+        return candidates;
+    }
+
+    /**
+     * 候補がゼロのとき、除外理由の内訳をログに出す（実機切り分け用）。
+     * 「定義67・プール67なのに候補が出ない」状態の原因を1回の試行で特定できるようにする。
+     */
+    private void logCandidateExclusionReasons(ItemStack item, PersistentDataContainer pdc,
+                                              boolean specialWeapon, int appliedCount) {
+        Map<String, List<String>> reasons = new LinkedHashMap<>();
+        for (EnchantPoolEntry entry : pool.getEntries()) {
+            String id = entry.getEnchantId();
+            EnchantDefinition def = pool.getDefinition(id);
+            String reason;
+            if (entry.getWeight() <= 0) {
+                reason = "weight<=0";
+            } else if (def == null) {
+                reason = "定義なし";
+            } else if (!def.isEnabled()) {
+                reason = "enable:false";
+            } else if (specialWeapon && !isCustomDefinition(def)) {
+                reason = "バニラ系（特殊武器では除外）";
+            } else if (def.getType() == EnchantDefinition.EnchantType.CUSTOM
+                    && !customEnchants.containsKey(def.getKey())
+                    && def.getEffects().isEmpty()) {
+                reason = "effects空";
+            } else if (def.getType() == EnchantDefinition.EnchantType.CUSTOM
+                    && !customEnchants.containsKey(def.getKey())
+                    && !def.getEffects().stream().allMatch(effect -> effectHandlers.containsKey(effect.id()))) {
+                reason = "ハンドラ未登録のeffect";
+            } else if (def.getTargets().stream()
+                    .noneMatch(target -> TargetMatcher.canEnchant(target, item))) {
+                reason = "対象カテゴリ不一致" + def.getTargets();
+            } else if (!ConflictChecker.canEnchant(
+                    relevantConflicts(def, specialWeapon), pdc, appliedEnchantsKey)) {
+                reason = "競合";
+            } else if (hasBeenApplied(pdc, def.getKey())) {
+                reason = "付与済み";
+            } else {
+                reason = "候補のはず（要調査）";
+            }
+            reasons.computeIfAbsent(reason, k -> new ArrayList<>()).add(id);
+        }
+        // 内訳の件数は1行目にも入れる。詳細行に接頭辞が無いと
+        // コンソール検索（EnchantTuner）で内訳だけ見えなくなるため（2026-12-11 実機）。
+        StringBuilder summary = new StringBuilder();
+        reasons.forEach((reason, ids) -> summary.append(reason).append("=").append(ids.size()).append("件 "));
+        Bukkit.getLogger().info("[EnchantTuner] 候補なし: 対象=" + item.getType()
+                + " 特殊武器=" + specialWeapon
+                + " 付与済み=" + appliedCount + "/" + MAX_ENCHANTS
+                + " 付与記録=" + pdc.get(appliedEnchantsKey, PersistentDataType.STRING)
+                + " 内訳: " + summary.toString().trim());
+        reasons.forEach((reason, ids) -> Bukkit.getLogger().info(
+                "[EnchantTuner] 候補なし内訳 " + reason + " " + ids.size() + "件: " + ids));
+    }
+
+    /**
+     * 対象アイテムに今すぐ付与できる候補（エンチャント定義）を返す。
+     * 確定のエンチャントストーンの選択GUI用。条件は getCandidateEntries と同一。
+     */
+    public List<EnchantDefinition> getCandidates(ItemStack item) {
+        List<EnchantDefinition> result = new ArrayList<>();
+        for (EnchantPoolEntry entry : getCandidateEntries(item)) {
+            EnchantDefinition def = pool.getDefinition(entry.getEnchantId());
+            if (def != null && !result.contains(def)) {
+                result.add(def);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 指定したエンチャントを対象アイテムに確定付与する。
+     * レベルは rollLevel の確率表で決まる。
+     * 付与処理（バニラ付与／カスタム効果の apply／付与済み記録／lore）は
+     * TuningListener の確定処理と同一。付与したレベルを返し、失敗時は 0 を返す。
+     */
+    public int applyEnchantment(ItemStack item, EnchantDefinition definition) {
+        // 候補抽出を通らない直接呼び出しでも、特殊武器へバニラ系を付けない。
+        if (item == null || definition == null
+                || isSpecialWeapon(item) && !isCustomDefinition(definition)) {
+            return 0;
+        }
+        int level = rollLevel(definition.getMaxLevel());
+
+        if (definition.getType() == EnchantDefinition.EnchantType.VANILLA) {
+            Enchantment enchant =
+                    Registry.ENCHANTMENT.get(definition.getKey());
+
+            if (enchant == null) {
+                return 0;
+            }
+            //これが付与
+            item.addUnsafeEnchantment(enchant, level);
+        } else if (definition.getType() == EnchantDefinition.EnchantType.CUSTOM) {
+            boolean appliedAny = false;
+            if (!definition.getEffects().isEmpty()) {
+                Set<CustomEnchant> applied = Collections.newSetFromMap(new IdentityHashMap<>());
+                for (EffectDefinition effect : definition.getEffects()) {
+                    CustomEnchant handler = effectHandlers.get(effect.id());
+                    if (handler != null && applied.add(handler)) {
+                        handler.apply(item, level, effect.args());
+                        appliedAny = true;
+                    }
+                }
+            } else {
+                CustomEnchant customEnchant = customEnchants.get(definition.getKey());
+                if (customEnchant != null) {
+                    customEnchant.apply(item, level);
+                    appliedAny = true;
+                }
+            }
+            if (!appliedAny) {
+                return 0;
+            }
+        }
+
+        markAsApplied(item, definition, level);
+        if (definition.getType() == EnchantDefinition.EnchantType.CUSTOM) {
+            refreshEnchantLore(item);
+        }
+        return level;
+    }
+    // ===== 確定のエンチャントストーン対応ここまで =====
+
     /**
      * 対象アイテムに新しいエンチャントを1つロールする。
      * 既に付与済みの種類は候補から除外される。
@@ -99,34 +351,8 @@ public class TuningService {
 
         Map<EnchantDefinition, Integer> result = new HashMap<>();
 
-        ItemMeta meta = item.getItemMeta();
-
-        if (meta == null) {
-            return result;
-        }
-
-        PersistentDataContainer pdc =
-                meta.getPersistentDataContainer();
-
-        // 5個上限チェック
-        if (countAppliedEnchants(pdc) >= MAX_ENCHANTS) {
-            return result;
-        }
-        //lambda
-        List<EnchantPoolEntry> candidates =
-                pool.getEntries().stream()
-                        .filter(entry -> entry.getWeight() > 0)
-                        .filter(entry -> {
-                            EnchantDefinition def = pool.getDefinition(entry.getEnchantId());
-                            return def != null && def.isEnabled()
-                                    && (def.getType() != EnchantDefinition.EnchantType.CUSTOM
-                                    || !def.getEffects().isEmpty() && def.getEffects().stream().allMatch(effectHandlers::containsKey)
-                                    || customEnchants.containsKey(def.getKey()))
-                                    && def.getTargets().stream().anyMatch(target -> TargetMatcher.canEnchant(target, item))
-                                    && ConflictChecker.canEnchant(def.getConflicts(), pdc, appliedEnchantsKey)
-                                    && !hasBeenApplied(pdc, def.getKey());
-                        })
-                        .toList();
+        // 候補抽出は getCandidateEntries に共通化（条件は従来と同一）
+        List<EnchantPoolEntry> candidates = getCandidateEntries(item);
 
 
 
@@ -186,7 +412,7 @@ public class TuningService {
         PersistentDataContainer pdc =
                 meta.getPersistentDataContainer();
 
-        return countAppliedEnchants(pdc) >= MAX_ENCHANTS;
+        return countRelevantAppliedEnchants(item, pdc) >= MAX_ENCHANTS;
     }
 
     /**
@@ -203,7 +429,7 @@ public class TuningService {
         int current = 0;
 
         if (meta != null) {
-            current = countAppliedEnchants(meta.getPersistentDataContainer());
+            current = countRelevantAppliedEnchants(item, meta.getPersistentDataContainer());
         }
 
         return FLESH_COST[current];
@@ -241,7 +467,106 @@ public class TuningService {
 
         item.setItemMeta(meta);
 
-        updateLore(item);
+        // 特殊エンチャント行だけ消す（他プラグインの lore は残す）
+        EnchantUtils.removeEnchantLore(item, pool.getDefinitions());
+    }
+
+    /**
+     * 特殊エンチャントの lore 表示を、現在の付与状態（PDC）から作り直す。
+     * 付与直後の表示に加え、既存アイテムの表示復旧（名前なし行・表示欠落）にも使う。
+     * 付与自体（PDC）が残っていれば、持ったタイミング等で名前が戻る。
+     */
+    public void refreshEnchantLore(ItemStack item) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
+            return;
+        }
+        Map<EnchantDefinition, Integer> applied = new LinkedHashMap<>();
+        for (EnchantDefinition definition : pool.getDefinitions()) {
+            if (definition.getType() != EnchantDefinition.EnchantType.CUSTOM) {
+                continue;
+            }
+            int level = getAppliedLevel(item, definition);
+            if (level >= 1) {
+                applied.put(definition, level);
+            }
+        }
+        // 付与記録があるのに一部でも定義から復元できない場合（定義が YAML から
+        // 消えた・スキップされた・キー不一致等）は、既存の表示行を消さずに残す。
+        // 行だけ消えて「付いているのに見えない」状態を防ぐ（2026-12-10 実機報告:
+        // enchants.yml 差し替え後に fluid_heal の行が消えた）。
+        ItemMeta metaForCheck = item.getItemMeta();
+        if (metaForCheck != null) {
+            int recordedCustom = countRecordedCustomEnchants(metaForCheck.getPersistentDataContainer());
+            if (recordedCustom > applied.size()) {
+                Bukkit.getLogger().warning("[EnchantTuner] 付与記録 " + recordedCustom
+                        + " 件のうち " + applied.size() + " 件しか復元できないため、"
+                        + "lore 表示は変更しません（定義の読み込みスキップ／キー不一致の可能性）");
+                return;
+            }
+        }
+        if (!applied.isEmpty()) {
+            // 復旧したレベルを現在の定義キーへ移行し、次回以降は通常経路で読めるようにする
+            ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                boolean changed = false;
+                for (Map.Entry<EnchantDefinition, Integer> entry : applied.entrySet()) {
+                    if (!pdc.has(entry.getKey().getKey(), PersistentDataType.INTEGER)) {
+                        pdc.set(entry.getKey().getKey(), PersistentDataType.INTEGER, entry.getValue());
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    item.setItemMeta(meta);
+                }
+            }
+        }
+        EnchantUtils.refreshLore(item, applied, pool.getDefinitions());
+    }
+
+    /** 付与記録（applied_enchants）に定義IDと末尾が一致する項目があるか。名前空間の差異を許容する。 */
+    private boolean hasBeenAppliedId(PersistentDataContainer pdc, String definitionId) {
+        String applied = pdc.get(appliedEnchantsKey, PersistentDataType.STRING);
+        if (applied == null || applied.isEmpty()) {
+            return false;
+        }
+        for (String entry : applied.split(",")) {
+            NamespacedKey key = NamespacedKey.fromString(entry.trim());
+            if (key != null && key.getKey().equals(definitionId)) {
+                return true;
+            }
+            if (entry.trim().equals(definitionId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * itemの持っているエンチャントをsplitで
+     * 配列に変えてlengthで数えてるためreturn int
+     */
+    /**
+     * 付与記録のうちカスタムエンチャント分（定義不明分を含む）の件数。
+     * バニラ定義の記録は lore 表示の対象外なので数えない。
+     */
+    private int countRecordedCustomEnchants(PersistentDataContainer pdc) {
+        String applied = pdc.get(appliedEnchantsKey, PersistentDataType.STRING);
+        if (applied == null || applied.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (String entry : applied.split(",")) {
+            String trimmed = entry.trim();
+            NamespacedKey key = NamespacedKey.fromString(trimmed);
+            String id = key != null ? key.getKey() : trimmed;
+            EnchantDefinition definition = pool.getDefinition(id);
+            if (definition == null
+                    || definition.getType() == EnchantDefinition.EnchantType.CUSTOM) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**

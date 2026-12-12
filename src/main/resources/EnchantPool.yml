@@ -111,5 +111,83 @@ enchant-pool:
     durability:
       weight: 3
 
+    # ===== 特殊武器エンチャント（2026-12-10追加） =====
+    #sword（効果アップ系）
+    impact:
+      weight: 3
+    amplify_blade:
+      weight: 2
+    penetration:
+      weight: 2
+    ride_along:
+      weight: 3
+    resonance_strike:
+      weight: 2
+    tailwind:
+      weight: 2
 
+    #sword（チェーン系）
+    rengeki:
+      weight: 2
+    zankyo:
+      weight: 2
+    shippu_renkei:
+      weight: 2
+    hangeki:
+      weight: 1
+    renkei_kaiho:
+      weight: 2
 
+    #bow（効果付与系）
+    effect_grant:
+      weight: 4
+    duration_extend:
+      weight: 3
+    spread:
+      weight: 2
+    chain:
+      weight: 2
+    dual:
+      weight: 2
+    mark:
+      weight: 3
+
+    #bow（チェーン系、weightは剣のチェーン系と同水準）
+    chain_gain_bow:
+      weight: 2
+    chain_echo_bow:
+      weight: 2
+    chain_swift_bow:
+      weight: 2
+    chain_counter_bow:
+      weight: 1
+    chain_release_bow:
+      weight: 2
+
+    #staff
+    magic_amplify:
+      weight: 4
+    chant_shorten:
+      weight: 3
+    reflux:
+      weight: 1
+    heal_power:
+      weight: 3
+    guard:
+      weight: 2
+    resonance:
+      weight: 1
+    skill_amplify:
+      weight: 2
+
+    #staff（チェーン系、weightは剣のチェーン系と同水準）
+    chain_gain_staff:
+      weight: 2
+    chain_echo_staff:
+      weight: 2
+    chain_swift_staff:
+      weight: 2
+    chain_counter_staff:
+      weight: 1
+    chain_release_staff:
+      weight: 2

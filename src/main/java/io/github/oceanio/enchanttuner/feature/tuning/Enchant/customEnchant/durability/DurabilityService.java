@@ -1,6 +1,7 @@
 package io.github.oceanio.enchanttuner.feature.tuning.customEnchant.durability;
 
 import io.github.oceanio.enchanttuner.feature.tuning.TuningKeys;
+import io.github.oceanio.enchanttuner.feature.tuning.customEnchant.CustomEnchant; // <== リポジトリ修復(dea9f48): 削除された import を復元
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
