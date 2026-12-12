@@ -354,6 +354,8 @@ public class TuningService {
         // 候補抽出は getCandidateEntries に共通化（条件は従来と同一）
         List<EnchantPoolEntry> candidates = getCandidateEntries(item);
 
+
+
         if (candidates.isEmpty()) {
             return result;
         }
@@ -567,6 +569,10 @@ public class TuningService {
         return count;
     }
 
+    /**
+     * itemの持っているエンチャントをsplitで
+     * 配列に変えてlengthで数えてるためreturn int
+     */
     private int countAppliedEnchants(PersistentDataContainer pdc) {
 
         String applied =

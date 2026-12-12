@@ -32,6 +32,8 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 
+import java.util.Map;
+
 public class TuningFeature implements Feature {
     // ===== 確定のエンチャントストーン対応（2026-12-10追加） =====
     // EnchantStoneFeature から TuningService を参照するための静的アクセサ。
